@@ -3,7 +3,9 @@
 #if WITH_DEV_AUTOMATION_TESTS
 #include "Dom/JsonObject.h"
 #include "Engine/GameInstance.h"
+#include "HAL/FileManager.h"
 #include "Misc/AutomationTest.h"
+#include "Misc/Paths.h"
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
 
@@ -12,6 +14,12 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FJiffiesEventsTest, "UnrealJiffies.Analytics.Ev
 
 bool FJiffiesEventsTest::RunTest(const FString&)
 {
+	const FString File = FGuid::NewGuid().ToString();
+	JiffiesAnalytics::WriteLine(*File, TEXT("{}"));
+	TArray<FString> Logs;
+	IFileManager::Get().FindFiles(Logs, *(FPaths::ProjectSavedDir() / TEXT("Analytics") / (File + TEXT("-*.jsonl"))), true, false);
+	TestTrue(TEXT("Automation keeps synthetic data out of play logs"), Logs.IsEmpty());
+
 	auto* Analytics = NewObject<UJiffiesAnalyticsSubsystem>(NewObject<UGameInstance>());
 	Analytics->Record(TEXT("early"));
 	TestTrue(TEXT("No events before a run"), Analytics->GetRunEvents().IsEmpty());

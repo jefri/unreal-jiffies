@@ -88,7 +88,8 @@ FString JiffiesAnalytics::ToJson(TConstArrayView<FJiffiesField> Fields)
 void JiffiesAnalytics::WriteLine(const TCHAR* File, const FString& Json)
 {
 #if JIFFIES_DEV_LOG
-	if (FPaths::GetCleanFilename(File) != File || FString(File).IsEmpty())
+	// Automation can inspect the in-memory events without changing the player's logs.
+	if (GIsAutomationTesting || FPaths::GetCleanFilename(File) != File || FString(File).IsEmpty())
 	{
 		return;
 	}
