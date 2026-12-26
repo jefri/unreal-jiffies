@@ -58,6 +58,12 @@ case "$PLATFORM" in
   </WindowsPlatform>
 </Configuration>
 XML
+        # With these beside the game and the crash reporter, players need not install Visual C++.
+        # Taken out now, so that a problem does not wait for the build to end.
+        PYTHON="$(windows_python "$ENGINE")"
+        mkdir "$OUT/runtime"
+        "$PYTHON" "$(native "$BUILD_DIR/vc_runtime.py")" \
+            "$(native "$ENGINE/Extras/Redist/en-us/vc_redist.x64.exe")" "$(native "$OUT/runtime")"
         ;;
     Linux)
         # Setup.sh installs the toolchain inside the engine, so nothing else can be picked up.
@@ -199,10 +205,8 @@ case "$PLATFORM" in
     Win64)
         # Windows' own tar writes zip files, and Git Bash has no zip command.
         if [ "$UE_PROJECT" != "$PACKAGE_NAME" ]; then mv "$STAGED/$UE_PROJECT.exe" "$STAGED/$PACKAGE_NAME.exe"; fi
-        # With these beside the game and the crash reporter, players need not install them.
-        "$ENGINE/Binaries/ThirdParty/Python3/Win64/python.exe" "$(native "$BUILD_DIR/vc_runtime.py")" \
-            "$(native "$STAGED/Engine/Extras/Redist/en-us/vc_redist.x64.exe")" \
-            "$(native "$STAGED/$UE_PROJECT/Binaries/Win64")" "$(native "$STAGED/Engine/Binaries/Win64")"
+        cp "$OUT/runtime"/*.dll "$STAGED/$UE_PROJECT/Binaries/Win64/"
+        cp "$OUT/runtime"/*.dll "$STAGED/Engine/Binaries/Win64/"
         mv "$STAGED" "$OUT/archive/$PACKAGE_NAME"
         /c/Windows/System32/tar.exe -a -cf "$(native "$OUT/$PACKAGE")" -C "$(native "$OUT/archive")" "$PACKAGE_NAME"
         ;;
@@ -248,5 +252,5 @@ cat >"$OUT/$PACKAGE.json" <<JSON
   "seconds": { "build_and_cook": $((BUILT - STARTED)), "sign_and_archive": $((PACKED - BUILT)) }
 }
 JSON
-rm -rf "$OUT/archive" "$OUT/logs"
+rm -rf "$OUT/archive" "$OUT/logs" "$OUT/runtime"
 log "$PACKAGE: $((SIZE / 1048576)) MiB, built in $(((BUILT - STARTED) / 60)) min"

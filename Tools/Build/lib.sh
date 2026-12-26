@@ -116,6 +116,15 @@ json_number() {
     sed -n "s/.*\"$2\"[[:space:]]*:[[:space:]]*\([0-9][0-9]*\).*/\1/p" "$1" | head -1
 }
 
+# 5.9 puts Python in a versioned directory. Older installations omit that level.
+windows_python() {
+    local root="$1/Binaries/ThirdParty/Python3" executable
+    for executable in "$root"/*/Win64/python.exe "$root/Win64/python.exe"; do
+        if [ -f "$executable" ]; then printf '%s\n' "$executable"; return; fi
+    done
+    die "the engine has no Python for Windows under $root"
+}
+
 engine_version() {
     local file="$1/Build/Build.version"
     [ -f "$file" ] || die "no engine at $1"

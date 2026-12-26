@@ -770,6 +770,16 @@ os.execv("/usr/bin/tar", ["tar", *args])""")
 
 # --- Visual C++ files -------------------------------------------------------------------------
 
+@pytest.mark.parametrize("version", ["3.13", ""])
+def test_windows_python_layout(run, version):
+    engine = run.dir / "Epic Games/Engine"
+    python = engine / "Binaries/ThirdParty/Python3" / version / "Win64/python.exe"
+    python.parent.mkdir(parents=True)
+    assert lib(run, f'windows_python "{engine}"').returncode != 0
+    python.touch()
+    assert lib(run, f'windows_python "{engine}"').stdout.strip() == str(python)
+
+
 def cabinet(files):
     """An uncompressed cabinet, the simplest that the format allows."""
     data = b"".join(files.values())
