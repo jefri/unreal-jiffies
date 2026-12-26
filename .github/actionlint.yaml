@@ -1,0 +1,4 @@
+self-hosted-runner:
+  labels:
+    - ue-release-mac
+    - ue-release-*

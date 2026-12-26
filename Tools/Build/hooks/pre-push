@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+# Checks code before it reaches main or starts a release, then uploads Git LFS files as usual.
+# Installed by ./build.sh --install-hook. To push without the check: JIFFIES_SKIP_VERIFY=1 git push ...
+# (--no-verify would also skip the Git LFS upload.)
+set -euo pipefail
+refs="$(cat)"
+if [ "$(uname -s)" = Darwin ] && [ -z "${JIFFIES_SKIP_VERIFY:-}" ]; then
+    while read -r _ sha ref _; do
+        case "$ref" in refs/heads/main|refs/tags/release/*) ;; *) continue ;; esac
+        [ -n "${sha//0/}" ] || continue    # deleting it
+        "$(dirname -- "${BASH_SOURCE[0]}")/../mac/verify.sh" "$sha" </dev/null >&2
+    done <<<"$refs"
+fi
+git lfs pre-push "$@" <<<"$refs"

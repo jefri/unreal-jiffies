@@ -1,0 +1,142 @@
+# Pushing a tag such as release/1.4.0 builds Windows, Linux and macOS from that commit and publishes
+# one GitHub release. release/test-* tags run everything but stay a draft.
+# Managed by Unreal Jiffies. To retry after a failure, use "Re-run failed jobs".
+name: Release
+
+on:
+  workflow_call:
+    secrets:
+      BUGSPLAT_CLIENT_SECRET:
+        required: false
+
+permissions: {}
+
+env:
+  GCP_PROJECT: ${{ vars.GCP_PROJECT }}
+  GCP_PROJECT_NUMBER: ${{ vars.GCP_PROJECT_NUMBER }}
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  prepare:
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/release/')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    outputs:
+      sha: ${{ steps.release.outputs.sha }}
+      version: ${{ steps.release.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          submodules: true
+      - id: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: Plugins/UnrealJiffies/Tools/Build/release.sh prepare "$GITHUB_REF_NAME" >>"$GITHUB_OUTPUT"
+
+  # Runs beside the two GCP builds, and fails when one of them fails, so that "Re-run failed jobs"
+  # starts a new VM for the retry. Plugins/UnrealJiffies/Tools/Build/gcp/fleet.sh explains why.
+  gcp-vms:
+    needs: prepare
+    runs-on: ubuntu-24.04
+    timeout-minutes: 210
+    permissions:
+      actions: write
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.prepare.outputs.sha }}
+          submodules: true
+          persist-credentials: false
+      - uses: google-github-actions/auth@9f7340860df7cdfaba9f643d21e26ff0024a5e77 # v3.1.0
+        with:
+          project_id: ${{ env.GCP_PROJECT }}
+          workload_identity_provider: projects/${{ env.GCP_PROJECT_NUMBER }}/locations/global/workloadIdentityPools/github/providers/release-workflow
+      - uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db # v3.0.1
+      - name: Start VMs and delete each when its build ends
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: Plugins/UnrealJiffies/Tools/Build/gcp/fleet.sh supervise
+      - name: Delete any VM left over
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: Plugins/UnrealJiffies/Tools/Build/gcp/fleet.sh stop
+
+  build-windows:
+    needs: prepare
+    runs-on: [self-hosted, "ue-release-windows-${{ github.run_id }}-${{ github.run_attempt }}"]
+    timeout-minutes: 170
+    permissions:
+      contents: write
+    steps: &build
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.prepare.outputs.sha }}
+          submodules: true
+          fetch-depth: 0 # The game's version counts the commits since the last release.
+          lfs: true
+          persist-credentials: false
+      - name: Build, cook and package
+        env:
+          VERSION: ${{ needs.prepare.outputs.version }}
+          PLATFORM: ${{ github.job == 'build-windows' && 'Win64' || github.job == 'build-linux' && 'Linux' || 'Mac' }}
+        run: |
+          rm -rf "$RUNNER_TEMP/package"
+          Plugins/UnrealJiffies/Tools/Build/package.sh "$PLATFORM" "$VERSION" "$RUNNER_TEMP/package"
+      - name: Upload to the draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: Plugins/UnrealJiffies/Tools/Build/release.sh upload "$GITHUB_REF_NAME" "$RUNNER_TEMP/package"
+
+  build-linux:
+    needs: prepare
+    runs-on: [self-hosted, "ue-release-linux-${{ github.run_id }}-${{ github.run_attempt }}"]
+    timeout-minutes: 170
+    permissions:
+      contents: write
+    steps: *build
+
+  # The owner's MacBook, started by hand with ./build.sh --release. While it is offline this job
+  # waits, and GitHub fails it after 24 hours.
+  build-mac:
+    needs: prepare
+    runs-on: [self-hosted, ue-release-mac]
+    timeout-minutes: 300
+    permissions:
+      contents: write
+    steps: *build
+
+  publish:
+    needs: [prepare, build-windows, build-linux, build-mac]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.prepare.outputs.sha }}
+          submodules: true
+      - name: Send debug symbols to BugSplat
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ needs.prepare.outputs.sha }}
+          SYMBOL_UPLOAD_CLIENT_ID: ${{ vars.BUGSPLAT_CLIENT_ID }}
+          SYMBOL_UPLOAD_CLIENT_SECRET: ${{ secrets.BUGSPLAT_CLIENT_SECRET }}
+        run: Plugins/UnrealJiffies/Tools/Build/release.sh symbols "$GITHUB_REF_NAME" "$SHA"
+      - name: Verify all three packages, then publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ needs.prepare.outputs.sha }}
+        run: Plugins/UnrealJiffies/Tools/Build/release.sh publish "$GITHUB_REF_NAME" "$SHA"

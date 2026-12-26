@@ -1,0 +1,6 @@
+/Binaries/
+/Intermediate/
+/Saved/
+.DS_Store
+__pycache__/
+.pytest_cache/
