@@ -7,7 +7,9 @@ art = Path(defines["art"])  # noqa: F821
 format = "ULFO"
 files = [app]
 symlinks = {"Applications": "/Applications"}
-if (Path(app) / "Contents/Resources/AppIcon.icns").is_file():
+if defines.get("icon"):  # noqa: F821
+    icon = defines["icon"]  # noqa: F821
+elif (Path(app) / "Contents/Resources/AppIcon.icns").is_file():
     icon = f"{app}/Contents/Resources/AppIcon.icns"
 if (art / "background.png").is_file():
     background = str(art / "background.png")

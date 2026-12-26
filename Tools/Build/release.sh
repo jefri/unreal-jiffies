@@ -51,6 +51,10 @@ The macOS app is not notarized. After the first attempt to open it, allow it in 
             ;;
     esac
     printf 'version=%s\nsha=%s\n' "$version" "$sha"
+    if [ -n "${GITHUB_ACTIONS:-}" ]; then
+        # Use the same validated settings for authentication and for the fleet scripts.
+        printf 'project=%s\nproject_number=%s\n' "$GCP_PROJECT" "$GCP_PROJECT_NUMBER"
+    fi
 }
 
 upload() {

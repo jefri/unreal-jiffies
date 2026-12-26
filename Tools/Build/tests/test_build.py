@@ -315,11 +315,17 @@ def test_unsigned_mac_is_fine_while_signing_is_off(run):
 # --- Preparing --------------------------------------------------------------------
 
 
-def prepare(run, state, remote=SHA, version=VERSION):
+def prepare(run, state, remote=SHA, version=VERSION, **env):
     (run.dir / "release.json").write_text(json.dumps({"state": state, "assets": [], "files": {}}))
     run.fake("gh", GH_RELEASE)
     run.fake("git", f'print({SHA!r} if A[0] == "rev-parse" else {remote!r} + "\\trefs/tags/release/{version}")')
-    return run(scripts(run) / "release.sh", "prepare", f"release/{version}")
+    return run(scripts(run) / "release.sh", "prepare", f"release/{version}", **env)
+
+
+def test_prepare_passes_the_games_cloud_settings_to_auth(run):
+    result = prepare(run, "draft", GITHUB_ACTIONS="true")
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.endswith("project=airship\nproject_number=12345\n")
 
 
 @pytest.mark.parametrize("state, creates", [("none", True), ("draft", False)])
@@ -832,13 +838,13 @@ def test_game_version_counts_commits_since_the_last_release(repo, run):
 
     assert version() == "1.4.0.1"
     repo.git("tag", "demo-1.4")
-    assert version() == "1.4.0.1"  # Its own tag does not count.
+    assert version() == "1.4.0.0"
     repo.commit("two")
     repo.git("tag", "release/test-9")
     repo.commit("three")
     assert version() == "1.4.0.2"
     repo.git("tag", "release/1.4.0")
-    assert version() == "1.4.0.2"
+    assert version() == "1.4.0.0"
     repo.commit("four")
     assert version() == "1.4.0.1"
     repo.git("switch", "-qc", "feature/hazards")
@@ -853,6 +859,34 @@ def test_game_version_counts_commits_since_the_last_release(repo, run):
         assert version(run.dir / "clone") == expected
     assert repo("git", "clone", "-q", "--depth=1", f"file://{run.dir}", run.dir / "shallow").returncode == 0
     assert "lacks the history" in version(run.dir / "shallow")
+
+
+@mac_only
+def test_version_bump_starts_at_zero_before_tagging_the_candidate(repo, run):
+    def version():
+        return repo("bash", "-c", f'. "{run.dir}/Plugins/UnrealJiffies/Tools/Build/lib.sh"; game_version').stdout.strip()
+
+    config = run.dir / "Config/DefaultGame.ini"
+    config.write_text("ProjectName=Airship\n")
+    repo.commit("demo")
+    repo.git("tag", "demo-1.4")
+    config.write_text("ProjectVersion=1.4.0\n")
+    repo.commit("record the existing version")
+    repo.git("switch", "-qc", "next")
+    repo.commit("gameplay changes")
+    assert version() == "1.4.0.2-next"
+    repo.git("switch", "-q", "main")
+    repo.git("merge", "--ff-only", "next")
+    config.write_text("ProjectVersion=1.4.1\n")
+    repo.commit("bump the patch for release")
+    assert version() == "1.4.1.0"
+    repo.git("checkout", "-q", "--detach")
+    assert version() == "1.4.1.0"
+    repo.git("tag", "release/1.4.1")
+    assert version() == "1.4.1.0"
+    repo.git("switch", "-q", "main")
+    repo.commit("next change")
+    assert version() == "1.4.1.1"
 
 
 # --- Names that only the Windows compiler rejects ------------------------------------------

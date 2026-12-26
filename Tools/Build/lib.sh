@@ -78,11 +78,16 @@ project_version() {
 # The checked out commit's full version: 1.4.0.61 on main, 1.4.0.61-hazards on a branch. DEVELOPMENT.md
 # explains it. Needs the whole history, with its tags.
 game_version() {
-    local version last ref branch
+    local version last bump ref branch
     version="$(project_version)" || exit
     [ "$(git -C "$REPO_ROOT" rev-parse --is-shallow-repository)" = false ] || die "the checkout lacks the history that the revision counts"
-    # Leaves out the commit's own tag, so that a build is called the same before and after its release.
-    last="$(git -C "$REPO_ROOT" describe --tags --abbrev=0 --match 'release/[0-9]*' --match 'demo-*' HEAD^ 2>/dev/null)" || true
+    last="$(git -C "$REPO_ROOT" describe --tags --abbrev=0 --match 'release/[0-9]*' --match 'demo-*' HEAD 2>/dev/null)" || true
+    # A Mac candidate built on the version bump must already be revision zero before it gets its tag.
+    # Adding ProjectVersion for the first time preserves the existing revision count.
+    bump="$(git -C "$REPO_ROOT" log -1 --first-parent --format=%H -G '^ProjectVersion=' "${last:+$last..}HEAD" -- Config/DefaultGame.ini)"
+    if [ -n "$bump" ] && git -C "$REPO_ROOT" grep -q '^ProjectVersion=' "$bump^" -- Config/DefaultGame.ini 2>/dev/null; then
+        last="$bump"
+    fi
     version="$version.$(git -C "$REPO_ROOT" rev-list --count "${last:+$last..}HEAD")"
     branch="$(git -C "$REPO_ROOT" branch --show-current)"
     if [ -z "$branch" ]; then

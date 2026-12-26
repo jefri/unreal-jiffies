@@ -48,7 +48,7 @@ MAC_SIGN=0
 CRASH_REPORTS=0
 ```
 
-`UE_PROJECT` is the base name of the project and its game target. `PACKAGE_NAME` defaults to it and controls filenames and launchers. `GAME_TITLE` defaults to the package name. Set `MIN_COOKED_BYTES` to a lower bound appropriate to the game, default 1000000. Optional disk image art goes in `Build/Mac/DMG/background.png`.
+`UE_PROJECT` is the base name of the project and its game target. `PACKAGE_NAME` defaults to it and controls filenames and launchers. `GAME_TITLE` defaults to the package name. Set `MIN_COOKED_BYTES` to a lower bound appropriate to the game, default 1000000. Optional disk image art goes in `Build/Mac/DMG/background.png`. A transparent `badge.png` alongside it adds the game badge to the mounted drive icon.
 
 Use `Plugins/UnrealJiffies/build.sh` directly or add a small executable `build.sh` in the game root.
 
@@ -92,13 +92,13 @@ jobs:
       BUGSPLAT_CLIENT_SECRET: ${{ secrets.BUGSPLAT_CLIENT_SECRET }}
 ```
 
-1. Use a dedicated Google Cloud project with billing. Export `GCP_PROJECT` and `GCP_PROJECT_NUMBER` locally and set them as repository variables with the same names. The fleet uses a project-specific Terraform state bucket, workload identity provider, runner app, network and pinned VM images. The build VMs have no Google service account.
+1. Use a dedicated Google Cloud project with billing. Set `GCP_PROJECT` and `GCP_PROJECT_NUMBER` in the game settings. To keep them outside the repository, export them locally and set the two GitHub Actions variables instead. The fleet uses a project-specific Terraform state bucket, workload identity provider, runner app, network and pinned VM images. The build VMs have no Google service account.
 2. With `gh`, `gcloud`, Terraform, Python 3, jq, uv, Git LFS and the pinned Xcode installed, run `Plugins/UnrealJiffies/Tools/Build/bootstrap.sh`. Review the Terraform plan and prompts for paid resources, credentials and software licenses. Install the private GitHub App on the game repository only. The workflow uses [GitHub OIDC for reusable workflows](https://docs.github.com/en/actions/how-tos/secure-your-work/security-harden-deployments/oidc-with-reusable-workflows) to restrict Google access to that game's release tags.
 3. Run `./build.sh --release` on the Mac. Push `release/test-1` for a dry run. It performs the builds and verification and leaves the release as a draft. Real tags must match the three numbers in `ProjectVersion`, for example `release/1.2.0`.
 4. The workflow checks the remote tag, prepares a draft, starts temporary Windows and Linux runners, and builds all three packages with a cold cache. An accepted Mac candidate must match the commit, game version, engine, toolchain, signing mode, crash reporting mode and checksum. Retry with **Re-run failed jobs** so the VM supervisor also restarts.
 5. The publish job checks stored digests against checksums and build records for all three platforms, enforces configured signing, and adds `SHA256SUMS`. A failed check leaves the draft unpublished.
 
-The packaged version adds a revision counting commits since the preceding numeric `release/` or `demo-` tag, or all commits if none exists. A branch other than main adds the final component of its name. Use a full history with tags.
+The packaged version counts commits since the most recent version bump, numeric `release/` tag or `demo-` tag. Each starts at revision zero. The first declaration of `ProjectVersion` preserves the existing count. A branch other than main adds the final component of its name. Use a full history with tags.
 
 For new images, run `Tools/Build/images/bake.sh linux 2` or `windows 2` from the plugin and set `GCP_IMAGE_LINUX` or `GCP_IMAGE_WINDOWS` in the game settings to the printed image name. The default is `<project>-ue590-<platform>-v1`. A failed bake with `--keep` can be resumed with `--resume` and incurs costs while the VM remains.
 
@@ -118,4 +118,4 @@ In a Cloudflare Worker, export `visitsWorker(["features", "downloads"])` from `S
 
 ## Tests
 
-Run `uv run Tools/Build/tests/test_build.py` and `node --test Site/visits.test.mjs` from this repository. The build tests simulate GitHub, Google Cloud and package tools. Run the `UnrealJiffies.Analytics` automation group from a host game's Unreal Editor with a separate test user directory. The event tests exercise the real local writer.
+Run `uv run Tools/Build/tests/test_build.py` and `node --test Site/visits.test.mjs` from this repository. The build tests simulate GitHub, Google Cloud and package tools. Run the `UnrealJiffies.Analytics` automation group from a host game's Unreal Editor with a separate test user directory. Automation keeps events in memory and skips all writes to the local analytics directory.
