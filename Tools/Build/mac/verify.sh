@@ -50,7 +50,7 @@ log "checking the code in ${COMMIT:0:10}: Shipping compile and lint, about a min
 uv run --script "$BUILD_DIR/check_shadowing.py" "$WORK/lint" >"$WORK/lint.log" 2>&1 &
 LINT=$!
 problems=0
-DEVELOPER_DIR="$DEVELOPER_DIR" "$ENGINE/Build/BatchFiles/Mac/Build.sh" "$UE_PROJECT" Mac Shipping \
+DEVELOPER_DIR="$DEVELOPER_DIR" "$BUILD_DIR/mac/ubt.sh" "$ENGINE/Build/BatchFiles/Mac/Build.sh" "$UE_PROJECT" Mac Shipping \
     "-Project=$WORK/shipping/$UE_PROJECT.uproject" -WaitMutex >"$WORK/shipping.log" 2>&1 || {
     problems=1
     # An error inside an engine template names the game's line in a note that says "requested here".

@@ -611,6 +611,32 @@ def test_verify_fails_until_the_code_is_fixed(repo, code):
     assert repo.verify().returncode == 0
 
 
+def build_tool(run, crashes, error):
+    """A build command that fails the given number of times."""
+    run.fake("build", f"""
+if (T / "calls.log").read_text().count("build ") <= {crashes}:
+    print({error!r}, file=sys.stderr)
+    sys.exit(134)
+print("built", *A)
+""")
+    return run(BUILD / "mac/ubt.sh", "build", "a b")
+
+
+LOST_LOG = "Could not find file Trace.uba\n   at EpicGames.Core.Log.BackupLogFile(FileReference outputFile)"
+
+
+def test_build_that_lost_the_log_is_repeated(run):
+    result = build_tool(run, 2, LOST_LOG)
+    assert (result.returncode, result.stdout) == (0, "built a b\n") and run.calls().count("build ") == 3
+
+
+@pytest.mark.parametrize("error, runs", [("error: no such thing", 1), (LOST_LOG, 5)])
+def test_other_build_failures_are_reported(run, error, runs):
+    result = build_tool(run, 99, error)
+    assert result.returncode == 134 and error.splitlines()[0] in result.stdout
+    assert run.calls().count("build ") == runs
+
+
 @mac_only
 @pytest.mark.parametrize("ref", ["main", "HEAD:refs/tags/release/1.4"])
 def test_push_of_bad_code_is_stopped(repo, run, ref):

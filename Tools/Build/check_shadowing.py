@@ -157,7 +157,7 @@ def arguments(settings, directory):
 def compile_commands(project, engine):
     with tempfile.TemporaryDirectory() as folder:
         result = subprocess.run(
-            [engine / "Build/BatchFiles/RunUBT.sh", "-Mode=GenerateClangDatabase", f"-Project={project}",
+            [HERE / "mac/ubt.sh", engine / "Build/BatchFiles/RunUBT.sh", "-Mode=GenerateClangDatabase", f"-Project={project}",
              f"{project.stem}Editor", "Mac", "Development", "-WaitMutex", f"-OutputDir={folder}"], capture_output=True, text=True)
         if result.returncode:
             sys.exit(result.stdout[-3000:] + "UnrealBuildTool could not list the compile settings")
