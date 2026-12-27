@@ -62,7 +62,7 @@ upload() {
     version="$(version_from_tag "$tag")"
     [ "$(release_state "$tag")" = draft ] || die "$tag has no draft release"
     local package
-    package="$(find "$dir" -maxdepth 1 \( -name '*.zip' -o -name '*.tar.gz' -o -name '*.dmg' \) ! -name '*.symbols.tar.gz')"
+    package="$(find "$dir" -maxdepth 1 \( -name '*.zip' -o -name '*.tar.xz' -o -name '*.dmg' \))"
     [ -f "$package" ] && [ -f "$package.sha256" ] && [ -f "$package.json" ] ||
         die "expected one package with its .sha256 and .json in $dir"
     for platform in Mac Win64 Linux; do

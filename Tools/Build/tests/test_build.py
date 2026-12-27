@@ -23,7 +23,7 @@ SHA = "a" * 40
 SUM = "b" * 64
 NAMES = {
     "windows": "SkyTrip-1.4-windows-x64.zip",
-    "linux": "SkyTrip-1.4-linux-x64.tar.gz",
+    "linux": "SkyTrip-1.4-linux-x64.tar.xz",
     "mac": "SkyTrip-1.4-mac-arm64.dmg",
 }
 
@@ -94,7 +94,7 @@ def test_game_controls_package_and_tool_pins(run):
     scripts(run, PACKAGE_NAME="SecondGame")
     result = lib(run, 'asset_name 1.0 Linux; echo "$MAX_ASSET_BYTES $RUNNER_VERSION $SYMBOL_UPLOAD_VERSION"')
     assert result.returncode == 0, result.stderr
-    assert result.stdout.startswith("SecondGame-1.0-linux-x64.tar.gz\n2147483647 ")
+    assert result.stdout.startswith("SecondGame-1.0-linux-x64.tar.xz\n2147483647 ")
 
 
 def test_wrong_repository_aborts_before_any_api_call(run):
@@ -764,7 +764,7 @@ os.execv("/usr/bin/tar", ["tar", *args])""")
     result = repo(folder / "package.sh", "Linux", "demo", out, UE_ENGINE=str(engine), LINUX_MULTIARCH_ROOT=str(engine))
     assert result.returncode == 0, result.stdout + result.stderr
     assert not (run.dir / "Config/Linux").exists()
-    game = out / f"{product}-demo-linux-x64.tar.gz"
+    game = out / f"{product}-demo-linux-x64.tar.xz"
     contents = subprocess.check_output(["tar", "-tf", game], text=True).splitlines()
     assert f"{product}/{product}.sh" in contents
     info = json.loads(Path(f"{game}.json").read_text())
@@ -772,6 +772,52 @@ os.execv("/usr/bin/tar", ["tar", *args])""")
     assert info["sha256"] == hashlib.sha256(game.read_bytes()).hexdigest()
     assert info["bytes"] == game.stat().st_size
     assert info["crash_reporting"] == "0"
+
+
+# --- What players cannot use ----------------------------------------------------------------
+
+def bundle(tmp_path, *archs):
+    """An app with a sandboxed program and a library outside the usual folders, as Unreal places them."""
+    app = tmp_path / "Game.app"
+    program, library = app / "Contents/MacOS/Game", app / "Contents/UE/libpart.dylib"
+    program.parent.mkdir(parents=True)
+    library.parent.mkdir()
+    (app / "Contents/Info.plist").write_text('<plist version="1.0"><dict><key>CFBundleExecutable</key><string>Game</string>'
+                                             '<key>CFBundleIdentifier</key><string>com.example.game</string></dict></plist>')
+    (tmp_path / "sandbox").write_text('<plist version="1.0"><dict><key>com.apple.security.network.client</key><true/></dict></plist>')
+    source = tmp_path / "game.c"
+    source.write_text("static __attribute__((noinline)) int secret_name(int a) { return a * 3; }\nint part(int a) { return secret_name(a); }\n"
+                      "int main(int argc, char **argv) { return part(argc) - 3; }\n")
+    flags = [flag for arch in archs for flag in ("-arch", arch)]
+    subprocess.run(["clang", *flags, source, "-o", program], check=True)
+    subprocess.run(["clang", *flags, "-dynamiclib", source, "-o", library], check=True)
+    library.chmod(0o644)
+    subprocess.run(["codesign", "-f", "-s", "-", library], check=True)
+    subprocess.run(["codesign", "-f", "-s", "-", "--entitlements", tmp_path / "sandbox", app], check=True)
+    return app, program, library
+
+
+@mac_only
+def test_slim_leaves_a_signed_app_for_apple_silicon(tmp_path):
+    app, program, library = bundle(tmp_path, "arm64", "x86_64")
+    result = subprocess.run([BUILD / "mac/slim.sh", app], capture_output=True, text=True)
+    assert result.returncode == 0, result.stderr
+    say = lambda *command: subprocess.run(command, capture_output=True, text=True, check=True).stdout
+    assert say("lipo", "-archs", program).split() == say("lipo", "-archs", library).split() == ["arm64"]
+    assert "secret_name" not in say("nm", program)
+    assert "network.client" in say("codesign", "-d", "--entitlements", "-", "--xml", program)
+    # As package.sh does next
+    say("codesign", "-f", "-s", "-", "--preserve-metadata=identifier,entitlements,flags", app)
+    say("codesign", "--verify", "--deep", "--strict", app)
+    say("codesign", "--verify", "--strict", library)
+    assert "network.client" in say("codesign", "-d", "--entitlements", "-", "--xml", app)
+
+
+@mac_only
+def test_slim_refuses_code_for_intel_only(tmp_path):
+    app, _, _ = bundle(tmp_path, "x86_64")
+    result = subprocess.run([BUILD / "mac/slim.sh", app], capture_output=True, text=True)
+    assert result.returncode != 0 and "no Apple silicon code" in result.stderr
 
 
 # --- Visual C++ files -------------------------------------------------------------------------

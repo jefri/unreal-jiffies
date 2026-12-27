@@ -70,6 +70,7 @@ XML
         SDK="$ENGINE/Extras/ThirdPartyNotUE/SDKs/HostLinux/Linux_x64/$LINUX_TOOLCHAIN"
         [ -d "$SDK" ] || [ -d "${LINUX_MULTIARCH_ROOT:-/nonexistent}" ] || die "$LINUX_TOOLCHAIN is not installed"
         TOOLCHAIN="$LINUX_TOOLCHAIN"
+        need xz
         ;;
     Mac)
         if [ -n "${JIFFIES_XCODE_VERSION:-}" ]; then
@@ -133,7 +134,7 @@ printf '[/Script/EngineSettings.GeneralProjectSettings]\nProjectVersion=%s\n' "$
 ARGS=(BuildCookRun
     "-project=$(native "$REPO_ROOT/${UE_PROJECT}.uproject")" "-target=$UE_PROJECT"
     "-platform=$PLATFORM" -clientconfig=Shipping
-    -build -cook -stage -pak -iostore -compressed -prereqs -nodebuginfo -crashreporter
+    -build -cook -stage -pak -iostore -compressed -nodebuginfo -crashreporter
     -archive "-archivedirectory=$(native "$OUT/archive")"
     "-AdditionalCookerOptions=-DDC=Cold"
     -ubtargs=-WaitMutex # A check before a push may be using the same engine.
@@ -187,6 +188,10 @@ case "$PLATFORM" in
         # Unreal puts its own version here. macOS allows three numbers.
         plutil -replace CFBundleShortVersionString -string "$(project_version)" "$APP/Contents/Info.plist"
         [ "$(lipo -archs "$BINARY")" = arm64 ] || die "$BINARY is built for $(lipo -archs "$BINARY"), expected arm64"
+        SYMBOLS="${UE_PROJECT}-Mac-Shipping.dSYM"
+        rm -rf "Binaries/Mac/$SYMBOLS"
+        xcrun dsymutil "$BINARY" -o "Binaries/Mac/$SYMBOLS"
+        "$BUILD_DIR/mac/slim.sh" "$APP"
         if [ "$MAC_SIGN" = 1 ]; then
             "$BUILD_DIR/mac/sign.sh" "$APP"
             SIGNED=true
@@ -214,7 +219,7 @@ case "$PLATFORM" in
         if [ "$UE_PROJECT" != "$PACKAGE_NAME" ]; then mv "$STAGED/$UE_PROJECT.sh" "$STAGED/$PACKAGE_NAME.sh"; fi
         mv "$STAGED" "$OUT/archive/$PACKAGE_NAME"
         tar -C "$OUT/archive" --sort=name --owner=0 --group=0 --numeric-owner \
-            "--mtime=@$COMMIT_TIME" -cf - "$PACKAGE_NAME" | gzip -n >"$OUT/$PACKAGE"
+            "--mtime=@$COMMIT_TIME" -cf - "$PACKAGE_NAME" | xz -T0 >"$OUT/$PACKAGE"
         ;;
 esac
 
@@ -222,11 +227,7 @@ esac
 case "$PLATFORM" in
     Win64) SYMBOLS="${UE_PROJECT}-Win64-Shipping.pdb ${UE_PROJECT}-Win64-Shipping.exe" ;;
     Linux) SYMBOLS="${UE_PROJECT}-Linux-Shipping.psym" ;;
-    Mac)
-        SYMBOLS="${UE_PROJECT}-Mac-Shipping.dSYM"
-        rm -rf "Binaries/Mac/$SYMBOLS"
-        xcrun dsymutil "$BINARY" -o "Binaries/Mac/$SYMBOLS"
-        ;;
+    Mac) ;; # Made above, before slim.sh removed what it is made from.
 esac
 # shellcheck disable=SC2086
 tar -C "Binaries/$PLATFORM" -czf "$OUT/$PACKAGE.symbols.tar.gz" $SYMBOLS

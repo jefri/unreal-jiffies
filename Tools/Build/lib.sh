@@ -106,7 +106,7 @@ game_version() {
 asset_name() {
     case "$2" in
         Win64) printf '%s-%s-windows-x64.zip\n' "$PACKAGE_NAME" "$1" ;;
-        Linux) printf '%s-%s-linux-x64.tar.gz\n' "$PACKAGE_NAME" "$1" ;;
+        Linux) printf '%s-%s-linux-x64.tar.xz\n' "$PACKAGE_NAME" "$1" ;;
         Mac) printf '%s-%s-mac-arm64.dmg\n' "$PACKAGE_NAME" "$1" ;;
         *) die "unknown platform '$2'" ;;
     esac

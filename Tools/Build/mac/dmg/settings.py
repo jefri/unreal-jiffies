@@ -4,7 +4,7 @@ from pathlib import Path
 app = defines["app"]  # noqa: F821, dmgbuild supplies it
 art = Path(defines["art"])  # noqa: F821
 
-format = "ULFO"
+format = "ULMO"  # LZMA, the smallest. Needs macOS 10.15, older than any Mac with Apple silicon.
 files = [app]
 symlinks = {"Applications": "/Applications"}
 if defines.get("icon"):  # noqa: F821

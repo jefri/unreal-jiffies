@@ -102,6 +102,10 @@ The packaged version counts commits since the most recent version bump, numeric 
 
 For new images, run `Tools/Build/images/bake.sh linux 2` or `windows 2` from the plugin and set `GCP_IMAGE_LINUX` or `GCP_IMAGE_WINDOWS` in the game settings to the printed image name. The default is `<project>-ue590-<platform>-v1`. A failed bake with `--keep` can be resumed with `--resume` and incurs costs while the VM remains.
 
+### Package size
+
+Linux packages are `.tar.xz` files, and the Mac disk image uses LZMA. `Tools/Build/mac/slim.sh` removes Intel code and symbol tables from the Mac app after its symbols are saved, and before it is signed. Windows packages hold the Visual C++ files that the game needs, but not Microsoft's installers. To cut more, disable the engine plugins and shader features that the game does not use.
+
 ### Signing and crash reports
 
 Mac apps are signed ad hoc by default. Set `MAC_SIGN=1` to require Developer ID signing and notarization of both app and disk image. Store credentials with `xcrun notarytool store-credentials <profile>`. Set `NOTARY_PROFILE` in game settings or use the default `<UE_PROJECT>-notary`.
