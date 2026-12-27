@@ -8,6 +8,7 @@ From the directory containing the game's `.uproject` file, run
 
 ```sh
 git submodule add https://github.com/jefri/unreal-jiffies.git Plugins/UnrealJiffies
+git -C Plugins/UnrealJiffies checkout v1.0.0
 git -C Plugins/UnrealJiffies rev-parse HEAD
 ```
 
