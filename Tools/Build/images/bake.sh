@@ -30,19 +30,21 @@ esac
 gc() { gcloud --project="$GCP_PROJECT" --quiet "$@"; }
 
 gc compute images describe "$IMAGE" >/dev/null 2>&1 && die "$IMAGE already exists; use the next number"
-FINISHED=0 KEEP=0
+FINISHED=0
+same_vm() {
+    [ "$(gc compute instances describe "$VM" --zone="$ZONE" --format='value(id)')" = "$INSTANCE_ID" ]
+}
 cleanup() {
-    [ "$KEEP" = 0 ] || return 0
+    [ "$FINISHED" = 1 ] || [ -z "$MODE" ] || return 0
+    same_vm || { log "cannot confirm ownership of $VM, leaving it alone"; return 0; }
     [ "$FINISHED" = 1 ] || log "bake did not finish; deleting $VM"
     gc compute instances delete "$VM" --zone="$ZONE" >/dev/null 2>&1 || true
 }
-trap cleanup EXIT
 fail() {
     local log
     log="$(mktemp -t "bake-$OS")"
     gc compute instances get-serial-port-output "$VM" --zone="$ZONE" >"$log" 2>/dev/null || true
     if [ -n "$MODE" ]; then
-        KEEP=1
         log "$VM is still there and costs money. Fix the script and run: bake.sh $OS $NUMBER --resume"
         log "Or delete it: gcloud --project=$GCP_PROJECT compute instances delete $VM --zone=$ZONE"
     fi
@@ -50,18 +52,19 @@ fail() {
 }
 STARTED="$(date +%s)" ATTEMPT="$(date +%s)" STATE=""
 if [ "$MODE" = --resume ]; then
-    STATE="$(gc compute instances describe "$VM" --zone="$ZONE" --format='value(status)')" || { KEEP=1; die "there is no $VM to resume"; }
+    info="$(gc compute instances describe "$VM" --zone="$ZONE" --format='value(id,status,labels.purpose)')" || die "there is no $VM to resume"
+    read -r INSTANCE_ID STATE PURPOSE <<<"$info"
+    [[ "$INSTANCE_ID" =~ ^[0-9]+$ && "$PURPOSE" = image-bake && "$STATE" =~ ^(RUNNING|TERMINATED)$ ]] ||
+        die "$VM is not a resumable image bake"
     log "resuming $VM"
     if [ "$STATE" = RUNNING ]; then
-        KEEP=1 # until the restart has worked, an error here must not delete the VM's work
         gc compute instances add-metadata "$VM" --zone="$ZONE" --metadata="attempt=$ATTEMPT" \
             --metadata-from-file="$STARTUP,versions=$BUILD_DIR/versions.env"
         gc compute instances reset "$VM" --zone="$ZONE"
-        KEEP=0
     fi # A stopped VM finished its work and only has to be saved.
 else
     log "starting $VM"
-    gc compute instances create "$VM" --zone="$ZONE" --machine-type="$GCP_MACHINE_TYPE" "${BASE[@]}" \
+    INSTANCE_ID="$(gc compute instances create "$VM" --zone="$ZONE" --machine-type="$GCP_MACHINE_TYPE" "${BASE[@]}" \
         --boot-disk-type=hyperdisk-balanced --boot-disk-size="${DISK}GB" \
         --boot-disk-provisioned-iops="$GCP_DISK_IOPS" --boot-disk-provisioned-throughput="$GCP_DISK_MBPS" \
         --create-disk="name=$VM-scratch,device-name=scratch,size=${SCRATCH}GB,type=hyperdisk-balanced,provisioned-iops=$GCP_DISK_IOPS,provisioned-throughput=$GCP_DISK_MBPS,auto-delete=yes" \
@@ -69,8 +72,11 @@ else
         --no-service-account --no-scopes \
         --network-interface=subnet=release-build,nic-type=GVNIC --tags=release-build,image-bake --labels=purpose=image-bake \
         --metadata="enable-guest-attributes=TRUE,block-project-ssh-keys=true,attempt=$ATTEMPT" \
-        --metadata-from-file="$STARTUP,versions=$BUILD_DIR/versions.env"
+        --metadata-from-file="$STARTUP,versions=$BUILD_DIR/versions.env" --format='value(id)')"
+    [[ "$INSTANCE_ID" =~ ^[0-9]+$ ]] || die "could not identify $VM"
 fi
+# A failed create may mean another bake already owns this name.
+trap cleanup EXIT
 
 LAST="" ENDED=0
 while [ "$STATE" != TERMINATED ]; do
@@ -101,6 +107,7 @@ while [ "$STATE" != TERMINATED ]; do
 done
 
 log "saving $IMAGE"
+same_vm || die "$VM disappeared or was replaced"
 gc compute instances stop "$VM" --zone="$ZONE" || fail "could not stop $VM"
 gc compute images create "$IMAGE" --source-disk="$VM" --source-disk-zone="$ZONE" \
     --storage-location="$GCP_REGION" --labels="engine-commit=$UE_COMMIT,purpose=release" \

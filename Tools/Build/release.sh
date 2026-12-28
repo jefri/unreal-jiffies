@@ -25,8 +25,15 @@ release_state() { # prints none, draft or published
     fi
 }
 
+check_tag() {
+    local tag="$1" sha="$2" remote
+    # An annotated tag's peeled commit follows the tag object.
+    remote="$(git ls-remote origin "refs/tags/$tag" "refs/tags/$tag^{}" | tail -1 | cut -f1)"
+    [ -n "$remote" ] && [ "$remote" = "$sha" ] || die "tag $tag now points at ${remote:-nothing}, but this run builds $sha"
+}
+
 prepare() {
-    local tag="$1" version sha remote state notes
+    local tag="$1" version sha state notes
     version="$(version_from_tag "$tag")"
     case "$version" in
         test-*) ;;
@@ -35,9 +42,7 @@ prepare() {
     if [ -n "${GITHUB_ACTIONS:-}" ]; then require_cloud; fi
     if [ "$CRASH_REPORTS" = 1 ] && [ -z "$BUGSPLAT_DATABASE" ]; then die "missing BUGSPLAT_DATABASE"; fi
     sha="$(git rev-parse 'HEAD^{commit}')"
-    # The peeled line (^{}) exists only for annotated tags, and comes last when it does.
-    remote="$(git ls-remote origin "refs/tags/$tag" "refs/tags/$tag^{}" | tail -1 | cut -f1)"
-    [ "$remote" = "$sha" ] || die "tag $tag now points at ${remote:-nothing}, but this run builds $sha"
+    check_tag "$tag" "$sha"
     state="$(release_state "$tag")"
     case "$state" in
         published) die "$tag is already published; use a new tag" ;;
@@ -113,6 +118,7 @@ publish() {
     local tag="$1" sha="$2" version assets work platform name want got problems=0
     need jq
     version="$(version_from_tag "$tag")"
+    check_tag "$tag" "$sha"
     [ "$(release_state "$tag")" = draft ] || die "$tag has no draft release"
     assets="$(gh release view "$tag" --json assets --jq .assets)"
     work="$(mktemp -d)"
@@ -146,7 +152,10 @@ publish() {
     rm -rf "$work"
     case "$version" in
         test-*) log "$tag is a test, so it stays a draft" ;;
-        *) gh release edit "$tag" --draft=false; log "published $tag" ;;
+        *)
+            check_tag "$tag" "$sha"
+            gh release edit "$tag" --draft=false
+            log "published $tag" ;;
     esac
 }
 

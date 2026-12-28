@@ -172,9 +172,16 @@ def scripts(run, **pins):
     return copy
 
 
-def publish(run, data, tag="release/1.4", mac_sign=1):
+def publish(run, data, tag="release/1.4", mac_sign=1, final_sha=SHA):
     (run.dir / "release.json").write_text(json.dumps(data))
     run.fake("gh", GH_RELEASE)
+    run.fake("git", f"""
+assert A[0] == "ls-remote"
+sha = {final_sha!r} if "release upload" in (T / "calls.log").read_text() else {SHA!r}
+if sha:
+    print("d" * 40, A[-2], sep="\\t")
+    print(sha, A[-1], sep="\\t")
+""")
     return run(scripts(run, MAC_SIGN=mac_sign) / "release.sh", "publish", tag, SHA)
 
 
@@ -182,6 +189,13 @@ def test_publishes_when_all_three_verify(run):
     result = publish(run, release(run))
     assert result.returncode == 0, result.stderr
     assert "release edit release/1.4 --draft=false" in run.calls()
+
+
+@pytest.mark.parametrize("target", ["", "e" * 40])
+def test_publish_rechecks_the_tag_after_uploading_checksums(run, target):
+    result = publish(run, release(run), final_sha=target)
+    assert result.returncode != 0 and "now points at" in result.stderr
+    assert "release edit" not in run.calls()
 
 
 def test_test_tags_stay_drafts(run):
@@ -464,6 +478,12 @@ elif "get-guest-attributes" in A:
     if (T / "stale").exists() and polls < 3: print("1 failed in engine build")
     else: print((T / "attempt").read_text(), (T / "status").read_text())
 elif "get-serial-port-output" in A: print((T / "console").read_text())
+elif "instances" in A and "create" in A:
+    if (T / "conflict").exists(): sys.exit("already exists")
+    print(123)
+elif "--format=value(id,status,labels.purpose)" in A:
+    print(123, (T / "state").read_text(), "other" if (T / "unrelated").exists() else "image-bake")
+elif "--format=value(id)" in A: print(456 if (T / "replaced").exists() else 123)
 elif "describe" in A: print((T / "state").read_text())
 for a in A:
     if "attempt=" in a: (T / "attempt").write_text(a.split("attempt=")[1])
@@ -490,6 +510,21 @@ def test_bake_ends_when_the_vm_does(run, status, console, error):
     assert (run.dir / "saved").exists() == (error is None)
     assert (error or "") in result.stderr
     assert "instances delete bake-linux-v1" in run.calls()
+
+
+@pytest.mark.parametrize("problem", ["conflict", "replaced"])
+def test_bake_never_deletes_another_jobs_vm(run, problem):
+    (run.dir / problem).touch()
+    assert bake(run, "ok").returncode != 0
+    assert "instances delete" not in run.calls() and "instances stop" not in run.calls()
+    assert "images create" not in run.calls()
+
+
+def test_resume_refuses_an_unrelated_vm(run):
+    (run.dir / "unrelated").touch()
+    assert bake(run, "", "", "--resume").returncode != 0
+    for command in ("add-metadata", "reset", "stop", "delete"):
+        assert f"instances {command}" not in run.calls()
 
 
 def test_failed_bake_can_be_kept_and_resumed(run):
